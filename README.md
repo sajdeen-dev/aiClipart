@@ -1,97 +1,86 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# AI Clipart (Android)
 
-# Getting Started
+React Native app for uploading a portrait, running **parallel style generations** (cartoon, flat illustration, anime, pixel art, sketch), then **sharing PNGs** via the system sheet. Default build runs in **demo mode** without any API keys; point `app/config.ts` at your own HTTPS proxy when you are ready for real inference.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## Submission links (fill before sending)
 
-## Step 1: Start Metro
+- **APK (Google Drive):** _add your public link_
+- **Screen recording (Google Drive):** _add your public link_
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## Setup
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+Requirements: Node ≥ 22 (see `package.json` engines), Android SDK, JDK for Gradle.
 
 ```sh
-# Using npm
+npm install
 npm start
-
-# OR using Yarn
-yarn start
-```
-
-## Step 2: Build and run your app
-
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
+# separate terminal
 npm run android
-
-# OR using Yarn
-yarn android
 ```
 
-### iOS
-
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+Release APK (adjust signing as needed for Play-testing):
 
 ```sh
-bundle install
+cd android && ./gradlew assembleRelease
+# output: android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Then, and every time you update your native dependencies, run:
+### Replicate (recommended)
+
+Your **`REPLICATE_API_TOKEN` never goes in the app.** Run the included Node proxy on your machine or a tiny host (Railway, Fly, VPS), then point the app at that HTTPS (or HTTP) origin.
 
 ```sh
-bundle exec pod install
+export REPLICATE_API_TOKEN=r8_xxxxxxxx
+export PORT=8787
+cd proxy && node replicate-proxy.mjs
 ```
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+- Default model: `lucataco/realistic-vision-v5-img2img` (img2img + prompt per style). Override with `REPLICATE_IMG2IMG_MODEL` and optionally pin `REPLICATE_MODEL_VERSION` (64-char id) to avoid a lookup call.
+- **Android emulator** talking to your laptop: set `CLIPART_API_BASE_URL` in `app/config.ts` to `http://:8787`. Debug builds allow cleartext HTTP (`android/app/build.gradle`).
+- **Physical device**: use your computer’s LAN IP, e.g. `http://:8787`, or deploy the proxy with HTTPS.
 
-```sh
-# Using npm
-npm run ios
+Multipart fields the app sends (see `app/services/clipartGeneration.ts`):
 
-# OR using Yarn
-yarn ios
-```
+| Field | Purpose |
+|--------|---------|
+| `image` | JPEG from the picker |
+| `styles` | JSON array, e.g. `["cartoon","anime"]` |
+| `promptExtra` | Optional — appended to each style prompt |
+| `intensity` | Optional — img2img **strength** (proxy clamps ~0.35–0.92) |
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+Response: `{ "results": [ { "styleId", "imageUri" } ] }`. If some styles fail, the proxy may return **207** with the same shape plus `partialErrors`.
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+### Other backends
 
-## Step 3: Modify your app
+Any service that implements the same `POST /v1/generate` contract will work. See `proxy/worker.example.js` for a stub Worker outline.
 
-Now that you have successfully run the app, let's make changes!
+## Tech decisions
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+- **React Native 0.84** — single codebase, fast iteration; assignment target is Android APK.
+- **React Navigation (native stack)** — simple flow: Home → Upload → StylePicker (parallel grid) → Result (before/after + share).
+- **react-native-image-picker** — camera + library, with `maxWidth` / `maxHeight` / `quality` for client-side downscaling.
+- **react-native-share + react-native-fs** — download remote output to cache and open the native share sheet (meets PNG share requirement without exposing storage paths in JS logs).
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+## Tradeoffs
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+- **Demo mode vs. live AI:** Shipping a trustworthy APK in 72h without leaking keys means a **mock stagger** when `CLIPART_API_BASE_URL` is empty. Evaluators still see skeleton → processing → done, grid, and share. Real models are intentionally behind your proxy.
+- **SVG:** True vector export is not implemented in-app; the UI explains that SVG needs server-side vectorization.
+- **Rate limiting:** Light client throttle (`MIN_GENERATE_INTERVAL_MS`); stronger limits belong on the proxy (see worker example comments).
 
-## Congratulations! :tada:
+## App map (code)
 
-You've successfully run and modified your React Native App. :partying_face:
+| Area        | Location |
+|------------|----------|
+| Nav types  | `app/navigation/types.ts` |
+| Generation | `app/services/clipartGeneration.ts` |
+| Picker     | `app/utils/pickImage.ts` |
+| Share      | `app/utils/shareDownload.ts` |
+| Screens    | `app/screens/*.tsx` |
 
-### Now what?
+## Stitch / UI note
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+Component layout originated from a Stitch-style spec and was **tightened for navigation, loading states, and export** rather than pasted wholesale.
 
-# Troubleshooting
+---
 
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+MIT license follows the default RN template where applicable.
